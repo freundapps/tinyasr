@@ -1,0 +1,71 @@
+# ── СБОРКА tinyasr-cli И РЕЛИЗ С АССЕТОМ ────────────────────────────────────────────────────
+#
+# ЗАЧЕМ ЭТОТ ФАЙЛ ЛЕЖИТ В ФОРКЕ. Требование GPL — «бинарь и соответствующий исходник доступны в
+# одном месте». Здесь это выполнено буквально: workflow собирает `cli/`, который лежит рядом с
+# `src/` апстрима, и прикладывает `.exe` к релизу ЭТОГО ЖЕ репозитория. Пользователь качает движок
+# с GitHub — своей инфраструктуры у продукта нет.
+#
+# ЧТОБЫ ЗАРАБОТАЛО (один раз, руками):
+#   1. GitHub → Actions → «I understand my workflows, go ahead and enable them»
+#      (на форках Actions выключены по умолчанию — это не ошибка сборки);
+#   2. git tag cli-v0.1.0 && git push origin cli-v0.1.0;
+#   3. релиз `cli-v0.1.0` с ассетом `tinyasr-cli-win-x64-cli-v0.1.0.zip` появится сам.
+#
+# ИМЯ АССЕТА — КОНТРАКТ: `installers.yaml#tinyasr.source.asset` ищет по маске
+# `tinyasr-cli-win-*.zip`, и `installer mode=install id=tinyasr` берёт ПОСЛЕДНИЙ релиз. Переименуешь
+# без правки маски — установщик честно скажет «0 ассетов», а не поставит что попало.
+#
+# ПОЧЕМУ ТОЛЬКО ТЕГИ. `workflow_dispatch` без тега дал бы релиз с именем ветки и битым `tag_name`:
+# одна ветка — много манифестов. Сборка запускается тегом, и это же делает её воспроизводимой.
+
+name: release
+
+on:
+  push:
+    tags:
+      - "cli-v*"
+
+permissions:
+  contents: write # создание релиза и загрузка ассета
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # КЭШ КАРГО — ИНАЧЕ КАЖДЫЙ РЕЛИЗ СНОВА ТЯНЕТ flate2 И СОБИРАЕТ ВСЁ С НУЛЯ.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: cli
+
+      - name: build
+        run: cargo build --release --manifest-path cli/Cargo.toml
+
+      - name: pack
+        shell: pwsh
+        run: |
+          $exe = "cli/target/release/tinyasr-cli.exe"
+          if (-not (Test-Path $exe)) {
+            # Отказ НАЗЫВАЕТ, что искали: «сборка прошла» без файла — худший вид зелёного.
+            throw "сборка не положила $exe — смотрите шаг build"
+          }
+          $tag = "${{ github.ref_name }}"
+          $zip = "tinyasr-cli-win-x64-$tag.zip"
+          Compress-Archive -Path $exe -DestinationPath $zip -Force
+          "ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "размер: {0:N0} байт" -f (Get-Item $zip).Length
+
+      - name: release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ZIP }}
+          tag_name: ${{ github.ref_name }}
+          name: tinyasr-cli ${{ github.ref_name }}
+          body: |
+            `tinyasr-cli` — программа вокруг библиотеки tinyasr (у апстрима её нет: там только
+            `libtinyasr.a`/`.so`). Собрана из `cli/` этого же репозитория.
+
+            Лицензия: GPL-3.0-or-later (как и tinyasr). Исходник — рядом, в `cli/`.

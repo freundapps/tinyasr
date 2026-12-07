@@ -1,0 +1,23 @@
+[package]
+name = "tinyasr-cli"
+version = "0.1.0"
+edition = "2021"
+# GPL-3.0-or-later — ПОТОМУ ЧТО ЛИНКУЕТ tinyasr. Это не выбор вкуса: GPL библиотеки требует, чтобы
+# произведение, её содержащее, распространялось под ней же. Исходник лежит в ЭТОМ ЖЕ репозитории
+# (`cli/`), поэтому «бинарь и соответствующий исходник в одном месте» выполнено буквально.
+license = "GPL-3.0-or-later"
+description = "CLI around the tinyasr library: a finished WAV in, or live float32 PCM on stdin"
+
+# В ФОРКЕ АПСТРИМ — РОДИТЕЛЬ ЭТОГО КАТАЛОГА: `path = ".."` указывает на корень форка, где лежат
+# `src/`, `include/`, `models/`. Наш репозиторий держит dev-копию (`tools/tinyasr-cli`), и её
+# Cargo.toml смотрит на локальный клон; исходники `src/main.rs` там и здесь обязаны совпадать.
+[dependencies]
+tinyasr = { path = ".." }
+# gzip читается здесь: веса у апстрима лежат как `.tzf.gz` (33 МБ вместо 45), и распаковывать их
+# на диск ради одного чтения значило бы платить 45 МБ за язык. `rust_backend` — без C-зависимостей.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
